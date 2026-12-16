@@ -8,6 +8,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -31,13 +32,15 @@ class FareAccessibilityService : AccessibilityService() {
     private var subText: TextView? = null
 
     private val scanRunnable = Runnable { scan() }
-    private val hideRunnable = Runnable { hideOverlay() }
+    private val hideRunnable = Runnable { showIdle() }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
         prefs = Prefs(this)
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        createOverlay()
+        showIdle()
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -50,14 +53,18 @@ class FareAccessibilityService : AccessibilityService() {
             pkg != packageName && pkg != "com.android.systemui"
         ) {
             // ผู้ใช้ออกจาก Bolt ไปแอปอื่น -> ซ่อน popup
-            hideOverlay()
+            showIdle()
         }
     }
 
     override fun onInterrupt() {}
 
     override fun onDestroy() {
-        hideOverlay()
+        handler.removeCallbacksAndMessages(null)
+        box?.let {
+            try { wm.removeView(it) } catch (_: Exception) {}
+        }
+        box = null
         instance = null
         super.onDestroy()
     }
@@ -108,6 +115,13 @@ class FareAccessibilityService : AccessibilityService() {
         val textColor = if (color == Color.parseColor("#F9A825")) Color.BLACK else Color.WHITE
 
         if (box == null) createOverlay()
+        box?.apply {
+            minimumWidth = 0
+            minimumHeight = 0
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+        }
+        mainText?.visibility = View.VISIBLE
+        subText?.visibility = View.VISIBLE
         val bg = GradientDrawable().apply {
             cornerRadius = dp(14).toFloat()
             setColor(color)
@@ -163,13 +177,25 @@ class FareAccessibilityService : AccessibilityService() {
         subText = tv2
     }
 
-    private fun hideOverlay() {
+    /** สถานะปกติ: แถบเล็กๆ สีจาง ไม่มีตัวเลข เพื่อให้รู้ว่าแอปยังทำงานอยู่ */
+    private fun showIdle() {
         handler.removeCallbacks(hideRunnable)
-        box?.let {
-            try { wm.removeView(it) } catch (_: Exception) {}
+        if (box == null) createOverlay()
+        box?.apply {
+            minimumWidth = dp(56)
+            minimumHeight = dp(10)
+            setPadding(0, 0, 0, 0)
+            background = GradientDrawable().apply {
+                cornerRadius = dp(5).toFloat()
+                setColor(Color.argb(70, 120, 120, 120))
+            }
         }
-        box = null
-        mainText = null
-        subText = null
+        mainText?.visibility = View.GONE
+        subText?.visibility = View.GONE
+        val lp = box?.layoutParams as? WindowManager.LayoutParams
+        if (lp != null) {
+            lp.y = dp(prefs.topOffsetDp)
+            wm.updateViewLayout(box, lp)
+        }
     }
 }
